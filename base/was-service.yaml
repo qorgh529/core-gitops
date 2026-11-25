@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: vetcore-was
+  labels:
+    app: vetcore-was
+    tier: app
+spec:
+  type: ClusterIP
+  selector:
+    app: vetcore-was
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http

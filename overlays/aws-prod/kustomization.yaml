@@ -1,0 +1,21 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: vetcore-prod
+
+resources:
+  - namespace.yaml
+  - ../../base
+
+images:
+  - name: vetcore/was
+    newName: 000000000000.dkr.ecr.ap-northeast-2.amazonaws.com/vetcore/was
+    newTag: 1a2b3c4
+    digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+
+patches:
+  - path: replicas-patch.yaml
+  - path: was-config-patch.yaml
+  - path: web-service-patch.yaml
+  - path: external-secrets-patch.yaml
+  - path: monitoring-external-secrets-patch.yaml

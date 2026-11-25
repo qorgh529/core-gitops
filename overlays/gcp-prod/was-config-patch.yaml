@@ -1,0 +1,10 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: vetcore-was-config
+data:
+  SPRING_PROFILES_ACTIVE: "mysql,dr"
+  VETCORE_SCHEDULING_ENABLED: "false"
+  VETCORE_MAIL_ENABLED: "false"
+  VETCORE_MAIL_BASE_URL: "https://dr.vetcore.example.com"
+  VETCORE_MAIL_DOMAIN: "dr.vetcore.example.com"

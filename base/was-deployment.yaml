@@ -1,0 +1,97 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vetcore-was
+  labels:
+    app: vetcore-was
+    tier: app
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: vetcore-was
+  template:
+    metadata:
+      labels:
+        app: vetcore-was
+        tier: app
+    spec:
+      containers:
+        - name: was
+          # Placeholder replaced by overlay `images:` with immutable SHA7 tag (and digest in prod)
+          image: vetcore/was:0000000
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+            - name: management
+              containerPort: 8081
+          envFrom:
+            - configMapRef:
+                name: vetcore-was-config
+          env:
+            - name: SERVER_FORWARD_HEADERS_STRATEGY
+              value: "native"
+            - name: MANAGEMENT_SERVER_PORT
+              value: "8081"
+            - name: MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE
+              value: "health,info,prometheus"
+            - name: MANAGEMENT_ENDPOINT_HEALTH_SHOW_DETAILS
+              value: "never"
+            - name: MANAGEMENT_ENDPOINT_HEALTH_PROBES_ADD_ADDITIONAL_PATHS
+              value: "true"
+            - name: MYSQL_URL
+              valueFrom:
+                secretKeyRef:
+                  name: vetcore-db-credentials
+                  key: jdbc_url
+            - name: MYSQL_USER
+              valueFrom:
+                secretKeyRef:
+                  name: vetcore-db-credentials
+                  key: username
+            - name: MYSQL_PASS
+              valueFrom:
+                secretKeyRef:
+                  name: vetcore-db-credentials
+                  key: password
+            - name: MAIL_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: vetcore-mail-secret
+                  key: username
+                  optional: true
+            - name: MAIL_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: vetcore-mail-secret
+                  key: password
+                  optional: true
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+          startupProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: management
+            initialDelaySeconds: 15
+            periodSeconds: 5
+            failureThreshold: 30
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: management
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: management
+            periodSeconds: 15
+            timeoutSeconds: 3
+            failureThreshold: 3
