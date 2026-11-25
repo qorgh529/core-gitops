@@ -12,7 +12,7 @@ resources:
 images:
   - name: vetcore/was
     newName: 192.168.10.150:5000/vetcore/app
-    newTag: v1
+    newTag: v2
 
 patches:
   - path: delete-external-secrets.yaml
