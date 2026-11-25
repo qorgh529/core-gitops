@@ -8,6 +8,7 @@ VetCore Web(Nginx) / WAS(Spring Boot) 분리 배포 및 **Grafana + VictoriaMetr
 - `overlays/aws-dev/`: AWS 개발 네임스페이스(`vetcore-dev`) 오버레이
 - `overlays/aws-prod/`: AWS 운영 네임스페이스(`vetcore-prod`) 오버레이
 - `overlays/gcp-prod/`: GCP DR 네임스페이스(`vetcore-prod`) 오버레이 (GKE NEG 주석, `VETCORE_SCHEDULING_ENABLED=false`, 중앙 Grafana `ExternalSecret`)
+- `overlays/proxmox/`: 온프레미스 Proxmox k3s 네임스페이스(`vetcore`) 오버레이 (로컬 레지스트리, 클러스터 로컬 Secret, Traefik Ingress, Prometheus Agent → VictoriaMetrics `remote_write`)
 
 ## 핵심 거버넌스 규칙 반영
 
@@ -25,4 +26,5 @@ kubectl kustomize base
 kubectl kustomize overlays/aws-dev
 kubectl kustomize overlays/aws-prod
 kubectl kustomize overlays/gcp-prod
+kubectl kustomize overlays/proxmox
 ```

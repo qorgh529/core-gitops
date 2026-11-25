@@ -1,0 +1,22 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vetcore-was
+spec:
+  template:
+    spec:
+      containers:
+        - name: was
+          env:
+            - name: PETCLINIC_STAFF_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: vetcore-staff-secret
+                  key: username
+                  optional: true
+            - name: PETCLINIC_STAFF_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: vetcore-staff-secret
+                  key: password
+                  optional: true

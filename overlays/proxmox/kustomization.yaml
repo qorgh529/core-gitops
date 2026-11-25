@@ -1,0 +1,24 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: vetcore
+
+resources:
+  - namespace.yaml
+  - ../../base
+  - ingress.yaml
+  - prometheus-agent.yaml
+
+images:
+  - name: vetcore/was
+    newName: 192.168.10.150:5000/vetcore/app
+    newTag: v1
+
+patches:
+  - path: delete-external-secrets.yaml
+  - path: replicas-patch.yaml
+  - path: was-config-patch.yaml
+  - path: was-deployment-patch.yaml
+  - path: was-service-patch.yaml
+  - path: web-config-patch.yaml
+  - path: web-service-patch.yaml
