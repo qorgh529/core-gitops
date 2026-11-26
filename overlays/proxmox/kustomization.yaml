@@ -8,6 +8,9 @@ resources:
   - ../../base
   - ingress.yaml
   - prometheus-agent.yaml
+  - prometheus-agent-rbac.yaml
+  - node-exporter.yaml
+  - kube-state-metrics.yaml
 
 images:
   - name: vetcore/was
