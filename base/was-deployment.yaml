@@ -30,6 +30,8 @@ spec:
             - configMapRef:
                 name: vetcore-was-config
           env:
+            - name: JAVA_TOOL_OPTIONS
+              value: "-Dfile.encoding=UTF-8"
             - name: SERVER_FORWARD_HEADERS_STRATEGY
               value: "native"
             - name: MANAGEMENT_SERVER_PORT
