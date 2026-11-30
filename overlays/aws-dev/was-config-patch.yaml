@@ -5,5 +5,5 @@ metadata:
 data:
   SPRING_PROFILES_ACTIVE: "mysql"
   VETCORE_MAIL_ENABLED: "false"
-  VETCORE_MAIL_BASE_URL: "https://dev.vetcore.example.com"
-  VETCORE_MAIL_DOMAIN: "dev.vetcore.example.com"
+  VETCORE_MAIL_BASE_URL: "https://profitah.site"
+  VETCORE_MAIL_DOMAIN: "profitah.site"
