@@ -1,0 +1,32 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: vetcore
+  namespace: argocd
+spec:
+  description: VetCore Web/WAS GitOps (aws-dev, aws-prod, gcp-prod, proxmox)
+  sourceRepos:
+    - https://github.com/bespin-CORE/gitops.git
+    - git@github.com:bespin-CORE/gitops.git
+    - https://github.com/qorgh529/core-gitops.git
+    - git@github.com:qorgh529/core-gitops.git
+  # overlays/*/namespace.yaml: aws-dev=vetcore-dev, aws-prod/gcp-prod=vetcore-prod, proxmox=vetcore
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: vetcore
+    - server: https://kubernetes.default.svc
+      namespace: vetcore-dev
+    - server: https://kubernetes.default.svc
+      namespace: vetcore-prod
+  # Namespace: overlays/*/namespace.yaml
+  # ClusterRole/ClusterRoleBinding: overlays/proxmox kube-state-metrics, prometheus-agent RBAC
+  clusterResourceWhitelist:
+    - group: ""
+      kind: Namespace
+    - group: rbac.authorization.k8s.io
+      kind: ClusterRole
+    - group: rbac.authorization.k8s.io
+      kind: ClusterRoleBinding
+  namespaceResourceWhitelist:
+    - group: "*"
+      kind: "*"

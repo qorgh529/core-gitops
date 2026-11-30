@@ -6,7 +6,6 @@ namespace: vetcore-prod
 resources:
   - namespace.yaml
   - ../../base
-  - grafana-external-secret.yaml
 
 images:
   - name: vetcore/was
@@ -19,3 +18,4 @@ patches:
   - path: was-config-patch.yaml
   - path: web-service-patch.yaml
   - path: external-secrets-patch.yaml
+  - path: delete-monitoring-external-secrets.yaml

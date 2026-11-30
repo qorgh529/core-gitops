@@ -1,0 +1,21 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: vetcore-aws-dev
+  namespace: argocd
+spec:
+  project: vetcore
+  source:
+    # 개인 테스트 저장소에서 검증 시 https://github.com/qorgh529/core-gitops.git 로 교체
+    repoURL: https://github.com/bespin-CORE/gitops.git
+    targetRevision: main
+    path: overlays/aws-dev
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: vetcore-dev
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

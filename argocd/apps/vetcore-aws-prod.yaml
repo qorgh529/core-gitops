@@ -1,0 +1,23 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: vetcore-aws-prod
+  namespace: argocd
+spec:
+  project: vetcore
+  source:
+    # 개인 테스트 저장소에서 검증 시 https://github.com/qorgh529/core-gitops.git 로 교체
+    repoURL: https://github.com/bespin-CORE/gitops.git
+    targetRevision: main
+    path: overlays/aws-prod
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: vetcore-prod
+  syncPolicy:
+    # 운영 안전: 드리프트는 selfHeal 로 복구하되, Git 에서 리소스가 빠져도
+    # 자동 삭제(prune)하지 않음. 삭제는 리뷰 후 수동 Sync(Prune 체크)로만 수행.
+    automated:
+      prune: false
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

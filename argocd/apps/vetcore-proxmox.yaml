@@ -1,0 +1,21 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: vetcore-proxmox
+  namespace: argocd
+spec:
+  project: default
+  source:
+    # 라이브 vetcore-k3s argocd/vetcore-proxmox 와 동일 (project 는 라이브 값 default 유지)
+    repoURL: git@github.com:qorgh529/core-gitops.git
+    targetRevision: main
+    path: overlays/proxmox
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: vetcore
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

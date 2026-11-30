@@ -1,0 +1,20 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: vetcore-gcp-prod
+  namespace: argocd
+spec:
+  project: vetcore
+  source:
+    # 개인 테스트 저장소에서 검증 시 https://github.com/qorgh529/core-gitops.git 로 교체
+    repoURL: https://github.com/bespin-CORE/gitops.git
+    targetRevision: main
+    path: overlays/gcp-prod
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: vetcore-prod
+  syncPolicy:
+    # Pilot Light DR: automated 블록 없음(수동 Sync 전용).
+    # 평시 replicas 0 유지, AWS 장애 시 DR 페일오버 절차에서만 수동 Sync + 스케일 업.
+    syncOptions:
+      - CreateNamespace=true
