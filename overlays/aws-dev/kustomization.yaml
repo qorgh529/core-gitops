@@ -10,7 +10,7 @@ resources:
 images:
   - name: vetcore/was
     newName: 000000000000.dkr.ecr.ap-northeast-2.amazonaws.com/vetcore/was
-    newTag: sha-b139dcd
+    newTag: sha-f911e3a
 
 patches:
   - path: replicas-patch.yaml
