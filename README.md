@@ -20,6 +20,12 @@ VetCore Web(Nginx) / WAS(Spring Boot) 분리 배포 및 관측 연동(v4: **AWS 
   - 모니터링: `vetcore-monitoring-remote-write` (Prometheus Agent → AWS VictoriaMetrics `remote_write`), `vetcore-mysqld-exporter` (읽기 전용 DB 메트릭 수집) — AWS 오버레이 전용. GCP 는 Cloud Monitoring 만 사용하며 Grafana 는 AWS 에서 운영
 - **민감값 비포함:** 실제 계정 ID, 프로젝트 ID, ACM ARN, 운영 도메인은 플레이스홀더로 표기합니다.
 
+### v0.5 모니터링 반영 사항
+
+- **`mysqld_exporter` `.my.cnf` ESO 템플릿:** `vetcore-mysqld-exporter` `ExternalSecret`은 Secrets Manager `vetcore/prod/db/exporter`(aws-dev는 `vetcore/dev/db/exporter`)의 `host`·`port`·`username`·`password` 키를 받아 `target.template.data`로 `.my.cnf`(`[client]` 섹션)를 렌더링합니다. `mysqld_exporter` v0.15+는 `DATA_SOURCE_NAME`을 지원하지 않으므로 `--config.my-cnf`로 마운트합니다. gcp-prod·proxmox는 동일 이름으로 `$patch: delete` 유지.
+- **Grafana `/gra` 하위 경로:** 기존 CloudFront + ALB의 `/gra`·`/gra/*` 경로로 제공(CloudFront Functions 회사 공인 IP 허용, WAF 미사용). Grafana는 `GF_SERVER_ROOT_URL=https://bespin-core.cloud/gra/`, `GF_SERVER_SERVE_FROM_SUB_PATH=true`로 구성합니다.
+- **Fluent Bit DaemonSet:** aws-for-fluent-bit로 앱 파드 stdout 로그를 CloudWatch Logs `/aws/eks/<cluster>/application`에 수집(앱 네임스페이스 한정, 보관 14~30일). IAM은 `infra`의 `fluent_bit` Pod Identity(SA `monitoring:fluent-bit`), Grafana CloudWatch 데이터소스는 `monitoring` Pod Identity(SA `monitoring:grafana`, 조회 전용)를 사용합니다.
+
 ## Argo CD (`argocd/`)
 
 - `argocd/project-vetcore.yaml`: `AppProject vetcore` (허용 저장소: `bespin-CORE/gitops`, `qorgh529/core-gitops` / 대상 네임스페이스: `vetcore`, `vetcore-dev`, `vetcore-prod` / 클러스터 리소스: `Namespace`, `ClusterRole`, `ClusterRoleBinding`)
