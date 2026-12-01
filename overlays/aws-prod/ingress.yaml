@@ -1,5 +1,5 @@
 # =============================================================================
-# vetcore-web Ingress (AWS Load Balancer Controller → Internal ALB)
+# vetcore-web Ingress (AWS Load Balancer Controller → 내부 ALB)
 # -----------------------------------------------------------------------------
 # 무엇: 웹 Pod(vetcore-web Service)를 Internal ALB 뒤에 노출하는 Ingress.
 # 왜:   외부 진입은 앞단(CloudFront/VPN 등)이 담당하고, EKS 안의 웹은

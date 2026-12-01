@@ -24,7 +24,7 @@ spec:
     spec:
       containers:
         - name: was
-          # Placeholder replaced by overlay `images:` with immutable SHA7 tag (and digest in prod)
+          # 자리표시자: overlay 의 `images:` 가 불변 SHA7 태그(prod 는 digest 포함)로 교체
           image: vetcore/was:0000000
           imagePullPolicy: IfNotPresent
           ports:

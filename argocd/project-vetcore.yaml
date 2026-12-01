@@ -17,7 +17,7 @@ spec:
     - git@github.com:bespin-CORE/gitops.git
     - https://github.com/qorgh529/core-gitops.git
     - git@github.com:qorgh529/core-gitops.git
-  # overlays/*/namespace.yaml: aws-dev=vetcore-dev, aws-prod/gcp-prod=vetcore-prod, proxmox=vetcore
+  # overlays/*/namespace.yaml 기준 네임스페이스: aws-dev=vetcore-dev, aws-prod/gcp-prod=vetcore-prod, proxmox=vetcore
   destinations:
     - server: https://kubernetes.default.svc
       namespace: vetcore
@@ -25,8 +25,8 @@ spec:
       namespace: vetcore-dev
     - server: https://kubernetes.default.svc
       namespace: vetcore-prod
-  # Namespace: overlays/*/namespace.yaml
-  # ClusterRole/ClusterRoleBinding: overlays/proxmox kube-state-metrics, prometheus-agent RBAC
+  # Namespace: overlays/*/namespace.yaml 에서 생성
+  # ClusterRole/ClusterRoleBinding: overlays/proxmox 의 kube-state-metrics, prometheus-agent RBAC 용
   # 클러스터 범위 리소스는 기본 거부 → 필요한 종류만 명시적으로 허용.
   clusterResourceWhitelist:
     - group: ""
