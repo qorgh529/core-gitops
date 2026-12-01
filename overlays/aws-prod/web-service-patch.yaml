@@ -1,3 +1,8 @@
+# =============================================================================
+# 무엇: vetcore-web Service 를 AWS NLB(LoadBalancer 타입)로 노출하는 패치.
+# 왜:   NLB 에서 ACM 인증서로 TLS(443, 'https' 포트)를 종료하고 백엔드로는 평문 HTTP 를 보내기 위함.
+# 주의: 인증서 ARN 은 자리표시자(REPLACE-*). 실제 값은 Argo CD Application 패치 등으로 주입해야 한다.
+# =============================================================================
 apiVersion: v1
 kind: Service
 metadata:
@@ -5,6 +10,7 @@ metadata:
   annotations:
     service.beta.kubernetes.io/aws-load-balancer-type: "nlb"
     service.beta.kubernetes.io/aws-load-balancer-ssl-cert: "arn:aws:acm:ap-northeast-2:000000000000:certificate/REPLACE-PROD-CERT-ID"
+    # base Service 의 'https'(443) 포트에만 TLS 종료 적용, 'http'(80) 는 리다이렉트용 평문.
     service.beta.kubernetes.io/aws-load-balancer-ssl-ports: "https"
     service.beta.kubernetes.io/aws-load-balancer-backend-protocol: "http"
 spec:

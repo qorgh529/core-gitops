@@ -1,21 +1,32 @@
+# =============================================================================
+# 무엇: 온프레미스 Proxmox k3s(vetcore-k3s)에 overlays/proxmox 를 vetcore 네임스페이스로 배포하는 Argo CD Application.
+# 왜:   이미 운영 중인 라이브 Application 정의를 Git 으로 문서화/재현하기 위함 → 라이브 값과 1:1 유지(임의 변경 금지).
+# 인계: project 는 라이브와 같이 default, repoURL 은 SSH(git@) 형식이라 Argo CD 에 SSH 저장소 자격증명이 등록돼 있어야 한다.
+# =============================================================================
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
   name: vetcore-proxmox
   namespace: argocd
 spec:
+  # 소속 AppProject. 허용 저장소/네임스페이스 정책을 이 프로젝트에서 상속받는다.
   project: default
   source:
     # 라이브 vetcore-k3s argocd/vetcore-proxmox 와 동일 (project 는 라이브 값 default 유지)
     repoURL: git@github.com:qorgh529/core-gitops.git
+    # main 브랜치를 추적 → main 에 머지된 내용이 곧 배포 상태(GitOps 단일 진실 원천).
     targetRevision: main
+    # 렌더링할 Kustomize overlay 경로.
     path: overlays/proxmox
   destination:
+    # Argo CD 가 설치된 같은 클러스터(in-cluster)에 배포.
     server: https://kubernetes.default.svc
     namespace: vetcore
   syncPolicy:
+    # 자동 Sync: prune=Git 에서 빠진 리소스 자동 삭제, selfHeal=수동 변경(드리프트) 자동 원복.
     automated:
       prune: true
       selfHeal: true
     syncOptions:
+      # 대상 네임스페이스가 없으면 Sync 시 자동 생성(overlay 의 namespace.yaml 과 함께 이중 안전장치).
       - CreateNamespace=true

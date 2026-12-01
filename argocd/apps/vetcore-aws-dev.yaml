@@ -1,21 +1,31 @@
+# =============================================================================
+# 무엇: AWS 개발 EKS 에 overlays/aws-dev 를 vetcore-dev 네임스페이스로 배포하는 Argo CD Application.
+# 왜:   개발 환경은 빠른 반영이 우선이므로 자동 Sync + prune + selfHeal 을 모두 켠다.
+# =============================================================================
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
   name: vetcore-aws-dev
   namespace: argocd
 spec:
+  # 소속 AppProject. 허용 저장소/네임스페이스 정책을 이 프로젝트에서 상속받는다.
   project: vetcore
   source:
     # 개인 테스트 저장소에서 검증 시 https://github.com/qorgh529/core-gitops.git 로 교체
     repoURL: https://github.com/bespin-CORE/gitops.git
+    # main 브랜치를 추적 → main 에 머지된 내용이 곧 배포 상태(GitOps 단일 진실 원천).
     targetRevision: main
+    # 렌더링할 Kustomize overlay 경로.
     path: overlays/aws-dev
   destination:
+    # Argo CD 가 설치된 같은 클러스터(in-cluster)에 배포.
     server: https://kubernetes.default.svc
     namespace: vetcore-dev
   syncPolicy:
+    # 자동 Sync: prune=Git 에서 빠진 리소스 자동 삭제, selfHeal=수동 변경(드리프트) 자동 원복.
     automated:
       prune: true
       selfHeal: true
     syncOptions:
+      # 대상 네임스페이스가 없으면 Sync 시 자동 생성(overlay 의 namespace.yaml 과 함께 이중 안전장치).
       - CreateNamespace=true

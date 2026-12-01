@@ -1,6 +1,12 @@
+# =============================================================================
+# 무엇: AWS 운영 EKS 용 overlay. base 를 vetcore-prod 네임스페이스로 렌더링하고 환경별 패치를 적용한다.
+# 왜:   공통 매니페스트(base)는 그대로 두고 레플리카·이미지·시크릿 키·LB 설정 등 AWS 운영 차이만 여기서 표현하기 위함.
+# 검증: kubectl kustomize overlays/aws-prod
+# =============================================================================
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
+# 이 overlay 의 모든 네임스페이스 범위 리소스를 이 네임스페이스로 고정.
 namespace: vetcore-prod
 
 resources:
@@ -10,12 +16,14 @@ resources:
   # (민감 값은 자리표시자, 실제 값은 Argo CD Application 패치로 주입 — ingress.yaml 상단 주석 참고)
   - ingress.yaml
 
+# base 의 자리표시자 이미지(vetcore/was)를 ECR 경로 + 커밋 SHA7 태그로 치환(latest 금지). 운영은 digest 로 추가 고정.
 images:
   - name: vetcore/was
     newName: 000000000000.dkr.ecr.ap-northeast-2.amazonaws.com/vetcore/was
     newTag: 1a2b3c4
     digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
 
+# base 위에 덮어쓰는 전략적 병합 패치 목록(각 파일 상단 주석 참고).
 patches:
   - path: replicas-patch.yaml
   - path: was-config-patch.yaml

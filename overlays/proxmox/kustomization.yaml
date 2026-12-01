@@ -1,3 +1,9 @@
+# =============================================================================
+# 무엇: 온프레미스 Proxmox k3s(vetcore-k3s)용 overlay. base 를 vetcore 네임스페이스로 렌더링하고 자체 모니터링 스택을 추가한다.
+# 왜:   클라우드 시크릿 매니저/LB 가 없는 환경이라 ESO 대신 클러스터 로컬 Secret, Traefik Ingress, 로컬 레지스트리를 사용.
+# 주의: 라이브 Argo CD 앱(vetcore-proxmox)이 이 경로를 자동 Sync 중 → 변경은 즉시 라이브에 반영된다.
+# 검증: kubectl kustomize overlays/proxmox
+# =============================================================================
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
@@ -7,17 +13,20 @@ resources:
   - namespace.yaml
   - ../../base
   - ingress.yaml
+  # 아래 4개: 클러스터 내 메트릭 수집 스택(Prometheus Agent + 수집 대상 exporter).
   - prometheus-agent.yaml
   - prometheus-agent-rbac.yaml
   - node-exporter.yaml
   - kube-state-metrics.yaml
 
+# 사설 로컬 레지스트리(192.168.10.150:5000)의 WAS 이미지로 치환.
 images:
   - name: vetcore/was
     newName: 192.168.10.150:5000/vetcore/app
     newTag: v2
 
 patches:
+  # ESO 미사용 → base 의 ExternalSecret 4개 모두 제거.
   - path: delete-external-secrets.yaml
   - path: replicas-patch.yaml
   - path: was-config-patch.yaml

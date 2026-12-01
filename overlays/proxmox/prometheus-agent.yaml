@@ -1,3 +1,9 @@
+# =============================================================================
+# 무엇: Prometheus Agent 모드 Deployment + 스크래핑 설정 ConfigMap.
+# 왜:   로컬 저장 없이 수집만 하고 remote_write 로 VictoriaMetrics(192.168.10.152:8428)에 전송하기 위함.
+# 대상: WAS actuator, mysqld-exporter(DB VM 192.168.10.151), node-exporter, kube-state-metrics, kubelet cAdvisor.
+# 주의: prometheus.yml 블록 내부는 Prometheus 설정이므로 YAML 주석을 넣지 말 것.
+# =============================================================================
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -85,6 +91,7 @@ spec:
           imagePullPolicy: IfNotPresent
           args:
             - --config.file=/etc/prometheus/prometheus.yml
+            # Agent 모드: 쿼리/알림 없이 수집 + remote_write 만 수행.
             - --enable-feature=agent
             - --storage.agent.path=/prometheus
           ports:
@@ -94,6 +101,7 @@ spec:
             - name: config
               mountPath: /etc/prometheus
               readOnly: true
+            # WAL 용 임시 저장소(emptyDir). Pod 재시작 시 미전송분은 유실될 수 있음.
             - name: data
               mountPath: /prometheus
           resources:
@@ -119,5 +127,6 @@ spec:
         - name: config
           configMap:
             name: vetcore-prometheus-agent-config
+        # WAL 용 임시 저장소(emptyDir). Pod 재시작 시 미전송분은 유실될 수 있음.
         - name: data
           emptyDir: {}

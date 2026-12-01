@@ -1,3 +1,8 @@
+# =============================================================================
+# 무엇: 쿠버네티스 오브젝트 상태 메트릭(kube-state-metrics) Deployment + RBAC + Service.
+# 왜:   Deployment 레플리카/Pod 상태 등 클러스터 상태를 Prometheus Agent 가 수집하기 위함.
+# 주의: ClusterRole 은 list/watch 만(읽기 전용). 비루트·읽기전용 루트FS 로 실행.
+# =============================================================================
 apiVersion: v1
 kind: ServiceAccount
 metadata:

@@ -1,3 +1,7 @@
+# =============================================================================
+# 무엇: 노드 OS 메트릭(CPU/메모리/디스크) 수집용 node-exporter DaemonSet + Service.
+# 왜:   모든 노드에 1개씩 띄워 호스트 /proc·/sys·/ 를 읽기 전용으로 마운트해 수집하기 위함.
+# =============================================================================
 apiVersion: apps/v1
 kind: DaemonSet
 metadata:
@@ -15,8 +19,10 @@ spec:
         app: node-exporter
         tier: cmn
     spec:
+      # 호스트 네트워크/PID 네임스페이스를 사용해 실제 노드 지표를 본다.
       hostNetwork: true
       hostPID: true
+      # 모든 taint 허용 → 컨트롤플레인 포함 전 노드에 배치.
       tolerations:
         - operator: Exists
       containers:
@@ -26,6 +32,7 @@ spec:
             - --path.procfs=/host/proc
             - --path.sysfs=/host/sys
             - --path.rootfs=/host/root
+            # 가상/컨테이너 마운트 제외로 디스크 메트릭 노이즈 감소.
             - --collector.filesystem.mount-points-exclude=^/(dev|proc|sys|run|var/lib/kubelet|var/lib/rancher/k3s/agent/containerd)($|/)
           ports:
             - name: metrics

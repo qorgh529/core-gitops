@@ -1,3 +1,7 @@
+# =============================================================================
+# 무엇: k3s 기본 Traefik 으로 vetcore-web:80 을 노출하는 Ingress.
+# 왜:   petclinix.cloud 호스트 규칙 + 호스트 무관 규칙(IP 직접 접근/내부 테스트용)을 함께 둔다.
+# =============================================================================
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
@@ -6,6 +10,7 @@ metadata:
     app: vetcore-web
     tier: web
   annotations:
+    # Traefik 'web'(HTTP 80) 엔트리포인트에서만 수신.
     traefik.ingress.kubernetes.io/router.entrypoints: web
 spec:
   ingressClassName: traefik

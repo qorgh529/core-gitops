@@ -1,3 +1,9 @@
+# =============================================================================
+# 무엇: vetcore-web(Nginx) 의 default.conf. 앱 트래픽을 WAS :8080 으로 리버스 프록시한다.
+# 왜:   외부 경로를 443(TLS, LB 종료) → Nginx:80 → WAS:8080 으로 고정하고, /actuator 를 외부에서 차단하기 위함.
+# 주의: default.conf 블록 내부는 Nginx 문법이므로 YAML 주석(#)을 넣으면 설정 내용이 된다. 설명은 블록 안 Nginx 주석으로 둔다.
+#       :8081 서버블록은 LB 의 평문 80 트래픽을 HTTPS 로 301 리다이렉트하는 용도.
+# =============================================================================
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -6,6 +12,7 @@ metadata:
     app: vetcore-web
     tier: web
 data:
+  # web-deployment.yaml 에서 /etc/nginx/conf.d/default.conf 로 subPath 마운트된다.
   default.conf: |
     upstream vetcore_was {
         server vetcore-was:8080;

@@ -1,3 +1,9 @@
+# =============================================================================
+# 무엇: Proxmox 용 Nginx default.conf 로 base 설정을 통째로 교체하는 패치.
+# 왜:   Traefik(80) 뒤에서 동작하므로 :8081 리다이렉트 서버블록이 없고, petclinix.cloud 요청은 앞단(Cloudflare 등) TLS 를
+#       가정해 X-Forwarded-Proto=https 로 고정한다. 데모 에러 경로 /oups 도 외부 차단.
+# 주의: default.conf 블록 내부는 Nginx 문법 → YAML 주석을 넣지 말 것.
+# =============================================================================
 apiVersion: v1
 kind: ConfigMap
 metadata:

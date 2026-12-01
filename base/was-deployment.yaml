@@ -1,3 +1,9 @@
+# =============================================================================
+# 무엇: vetcore-was(Spring Boot) Deployment. 애플리케이션 티어.
+# 왜:   앱 포트(8080)와 관리 포트(8081, Actuator)를 분리해 프로브·메트릭 수집은 내부에서만 가능하게 하고,
+#       DB/메일 자격증명은 ESO 가 만든 Secret 에서만 읽어 매니페스트에 민감값을 남기지 않기 위함.
+# 주의: image 는 자리표시자이며 overlay 의 images: 가 레지스트리/SHA7 태그(운영은 digest 까지)로 치환한다.
+# =============================================================================
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -24,24 +30,31 @@ spec:
           ports:
             - name: http
               containerPort: 8080
+            # Actuator 전용 포트. Service 에는 기본 노출하지 않음(proxmox overlay 만 스크래핑용으로 추가).
             - name: management
               containerPort: 8081
+          # vetcore-was-config ConfigMap 의 모든 키를 환경변수로 주입.
           envFrom:
             - configMapRef:
                 name: vetcore-was-config
           env:
             - name: JAVA_TOOL_OPTIONS
               value: "-Dfile.encoding=UTF-8"
+            # Nginx/LB 가 넘긴 X-Forwarded-* 를 신뢰해 원래 스킴/호스트로 리다이렉트 URL 을 만든다.
             - name: SERVER_FORWARD_HEADERS_STRATEGY
               value: "native"
             - name: MANAGEMENT_SERVER_PORT
               value: "8081"
+            # 외부에 필요한 최소 엔드포인트(health/info/prometheus)만 노출.
             - name: MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE
               value: "health,info,prometheus"
+            # 헬스 상세(DB 정보 등) 비노출.
             - name: MANAGEMENT_ENDPOINT_HEALTH_SHOW_DETAILS
               value: "never"
+            # /actuator/health/liveness·readiness 경로 활성화(아래 프로브가 사용).
             - name: MANAGEMENT_ENDPOINT_HEALTH_PROBES_ADD_ADDITIONAL_PATHS
               value: "true"
+            # DB 접속 정보: ExternalSecret vetcore-db-credentials 가 생성한 Secret 에서 주입(필수).
             - name: MYSQL_URL
               valueFrom:
                 secretKeyRef:
@@ -57,6 +70,7 @@ spec:
                 secretKeyRef:
                   name: vetcore-db-credentials
                   key: password
+            # 메일 계정: optional=true → 시크릿이 없어도 Pod 기동 가능(메일 비활성 환경 대비).
             - name: MAIL_USERNAME
               valueFrom:
                 secretKeyRef:
@@ -69,6 +83,7 @@ spec:
                   name: vetcore-mail-secret
                   key: password
                   optional: true
+          # JVM 기동/힙을 고려한 요청·상한.
           resources:
             requests:
               cpu: 250m
@@ -76,6 +91,7 @@ spec:
             limits:
               cpu: "1"
               memory: 1Gi
+          # JVM 기동이 느리므로 최대 15s + 5s×30 = 약 165s 까지 기동을 기다린 뒤 다른 프로브를 시작.
           startupProbe:
             httpGet:
               path: /actuator/health/liveness
@@ -83,6 +99,7 @@ spec:
             initialDelaySeconds: 15
             periodSeconds: 5
             failureThreshold: 30
+          # 준비 안 되면 Service 엔드포인트에서 제외(트래픽 차단).
           readinessProbe:
             httpGet:
               path: /actuator/health/readiness
@@ -90,6 +107,7 @@ spec:
             periodSeconds: 10
             timeoutSeconds: 3
             failureThreshold: 3
+          # 교착 상태 등 생존 실패 시 컨테이너 재시작.
           livenessProbe:
             httpGet:
               path: /actuator/health/liveness

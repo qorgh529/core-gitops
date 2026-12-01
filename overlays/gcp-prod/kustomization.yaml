@@ -1,12 +1,19 @@
+# =============================================================================
+# 무엇: GCP DR(GKE) 용 overlay. base 를 vetcore-prod 네임스페이스로 렌더링한다(Pilot Light).
+# 왜:   AWS 장애 시에만 기동하는 대기 환경 → 평시 replicas 0, 스케줄러 비활성, GCP Artifact Registry 이미지 사용.
+# 검증: kubectl kustomize overlays/gcp-prod
+# =============================================================================
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
+# AWS 운영과 같은 네임스페이스 이름(앱 설정 호환). 클러스터가 달라 충돌 없음.
 namespace: vetcore-prod
 
 resources:
   - namespace.yaml
   - ../../base
 
+# GCP Artifact Registry 경로 + SHA7 태그 + digest 고정(AWS 운영과 동일 커밋을 배포해야 함).
 images:
   - name: vetcore/was
     newName: asia-northeast3-docker.pkg.dev/vetcore-dr-example-000000/vetcore-gcp-prod-pri-cmn-ar/was
@@ -18,4 +25,5 @@ patches:
   - path: was-config-patch.yaml
   - path: web-service-patch.yaml
   - path: external-secrets-patch.yaml
+  # AWS 전용 모니터링 ExternalSecret 제거(Cloud Monitoring 만 사용).
   - path: delete-monitoring-external-secrets.yaml

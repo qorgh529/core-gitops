@@ -1,8 +1,14 @@
+# =============================================================================
+# 무엇: vetcore-web Service 를 ClusterIP + GKE 독립형 NEG 로 노출하는 패치.
+# 왜:   GCP 외부 LB(인프라에서 생성)가 NEG(vetcore-gcp-prod-pri-app-neg-web)를 백엔드로 직접 붙여 TLS 를 종료하기 위함.
+# 주의: ports 리스트는 통째로 교체되어 80(http→컨테이너 80)만 남는다(443/리다이렉트 포트 없음).
+# =============================================================================
 apiVersion: v1
 kind: Service
 metadata:
   name: vetcore-web
   annotations:
+    # 포트 80 에 대해 지정 이름의 독립형 NEG 생성. 이름은 인프라(Terraform) LB 백엔드 설정과 일치해야 함.
     cloud.google.com/neg: '{"exposed_ports": {"80":{"name": "vetcore-gcp-prod-pri-app-neg-web"}}}'
 spec:
   type: ClusterIP

@@ -1,20 +1,29 @@
+# =============================================================================
+# 무엇: GCP DR(GKE) 클러스터에 overlays/gcp-prod 를 vetcore-prod 네임스페이스로 배포하는 Argo CD Application.
+# 왜:   Pilot Light DR 이므로 평시엔 자동 Sync 하지 않고, 페일오버 절차에서만 운영자가 수동 Sync 한다.
+# =============================================================================
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
   name: vetcore-gcp-prod
   namespace: argocd
 spec:
+  # 소속 AppProject. 허용 저장소/네임스페이스 정책을 이 프로젝트에서 상속받는다.
   project: vetcore
   source:
     # 개인 테스트 저장소에서 검증 시 https://github.com/qorgh529/core-gitops.git 로 교체
     repoURL: https://github.com/bespin-CORE/gitops.git
+    # main 브랜치를 추적 → main 에 머지된 내용이 곧 배포 상태(GitOps 단일 진실 원천).
     targetRevision: main
+    # 렌더링할 Kustomize overlay 경로.
     path: overlays/gcp-prod
   destination:
+    # Argo CD 가 설치된 같은 클러스터(in-cluster)에 배포.
     server: https://kubernetes.default.svc
     namespace: vetcore-prod
   syncPolicy:
     # Pilot Light DR: automated 블록 없음(수동 Sync 전용).
     # 평시 replicas 0 유지, AWS 장애 시 DR 페일오버 절차에서만 수동 Sync + 스케일 업.
     syncOptions:
+      # 대상 네임스페이스가 없으면 Sync 시 자동 생성(overlay 의 namespace.yaml 과 함께 이중 안전장치).
       - CreateNamespace=true
