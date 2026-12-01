@@ -1,0 +1,56 @@
+# =============================================================================
+# vetcore-web Ingress (AWS Load Balancer Controller → Internal ALB)
+# -----------------------------------------------------------------------------
+# 무엇: 웹 Pod(vetcore-web Service)를 Internal ALB 뒤에 노출하는 Ingress.
+# 왜:   외부 진입은 앞단(CloudFront/VPN 등)이 담당하고, EKS 안의 웹은
+#       사설 서브넷의 Internal ALB로만 받도록 설계했기 때문.
+#
+# [인계 시 반드시 확인]
+# 1) 이 Ingress는 기존에 kubectl로 만든 Ingress를 Argo CD가 "그대로 이어받도록"
+#    live 리소스와 이름/네임스페이스/어노테이션 키를 1:1로 맞춘 것이다.
+#    load-balancer-name 등을 바꾸면 LBC가 ALB를 새로 만들고(재생성) 기존 ALB의
+#    DNS가 바뀌어 장애가 난다. 바꾸지 말 것.
+# 2) 계정 ID·ACM 인증서 ARN·서브넷 ID·보안그룹 ID는 저장소에 넣지 않는다
+#    (공개 저장소 노출 방지). 아래 REPLACE-* 값은 자리표시자이고, 실제 값은
+#    환경별 Argo CD Application의 spec.source.kustomize.patches 로 덮어쓴다.
+#    자리표시자 그대로 배포하면 LBC 조정이 실패하므로 Application 패치가 필수다.
+# =============================================================================
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: vetcore-web
+  annotations:
+    # ALB 이름 고정. 이름이 바뀌면 LBC는 새 ALB를 만든다 → 절대 변경 금지.
+    alb.ingress.kubernetes.io/load-balancer-name: vetcore-aws-prod-pri-web-alb
+    # internal: 사설 서브넷에만 ALB를 만든다(인터넷 직접 노출 차단).
+    alb.ingress.kubernetes.io/scheme: internal
+    # ip: 노드 NodePort를 거치지 않고 Pod IP로 직접 전달(VPC CNI 환경 표준).
+    alb.ingress.kubernetes.io/target-type: ip
+    # ALB를 둘 사설 서브넷(2개 AZ). 실제 ID는 Argo CD Application 패치로 주입.
+    alb.ingress.kubernetes.io/subnets: REPLACE-PRIVATE-SUBNET-A,REPLACE-PRIVATE-SUBNET-C
+    # ALB에 붙일 보안그룹. 실제 ID는 Argo CD Application 패치로 주입.
+    alb.ingress.kubernetes.io/security-groups: REPLACE-ALB-SG,REPLACE-SHARED-BACKEND-SG
+    # 직접 보안그룹을 지정했으므로, ALB→Pod 인바운드 규칙은 LBC가 자동 관리하게 한다.
+    alb.ingress.kubernetes.io/manage-backend-security-group-rules: "true"
+    # HTTPS 443만 연다(평문 80 리스너 없음).
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTPS":443}]'
+    # 443 리스너용 ACM 인증서. 실제 ARN은 Argo CD Application 패치로 주입.
+    alb.ingress.kubernetes.io/certificate-arn: arn:aws:acm:ap-northeast-2:000000000000:certificate/REPLACE-CERT-ID
+    # TLS 1.3/1.2만 허용하는 AWS 권장 정책.
+    alb.ingress.kubernetes.io/ssl-policy: ELBSecurityPolicy-TLS13-1-2-2021-06
+    # 대상 그룹 헬스체크 경로. 웹 컨테이너의 /healthz 가 200을 반환한다.
+    alb.ingress.kubernetes.io/healthcheck-path: /healthz
+spec:
+  # AWS Load Balancer Controller가 처리하는 IngressClass.
+  ingressClassName: alb
+  rules:
+    - http:
+        paths:
+          # 모든 경로를 웹 Service 443 포트로 전달(호스트 조건 없음 = 도메인 비노출).
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: vetcore-web
+                port:
+                  number: 443

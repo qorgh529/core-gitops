@@ -6,11 +6,14 @@ namespace: vetcore-dev
 resources:
   - namespace.yaml
   - ../../base
+  # Internal ALB용 Ingress. 기존 live Ingress를 Argo CD가 재생성 없이 이어받도록 동일 스펙으로 관리한다.
+  # (민감 값은 자리표시자, 실제 값은 Argo CD Application 패치로 주입 — ingress.yaml 상단 주석 참고)
+  - ingress.yaml
 
 images:
   - name: vetcore/was
     newName: 000000000000.dkr.ecr.ap-northeast-2.amazonaws.com/vetcore/was
-    newTag: sha-f911e3a
+    newTag: 1a2b3c4
 
 patches:
   - path: replicas-patch.yaml
