@@ -1,0 +1,797 @@
+# Grafana 알림 규칙·Slack 수신처 values입니다. bootstrap-monitoring.sh 4단계가 values.yaml 뒤에 항상 함께 넘깁니다.
+# 아래 ALB·타깃 그룹 값은 현재 운영 리소스의 식별자라서 ALB를 다시 만들면 갱신해야 합니다(README "클러스터를 다시 만들 때").
+# 공개 사본이라 Slack 멤버 ID와 CloudFront 배포 ID를 <...> 자리표시자로 가렸습니다. 실제로 쓸 때는 본인 환경의 값으로 교체해야 합니다.
+env:
+  VETCORE_CLOUDFRONT_DATASOURCE_UID: "P034F075C744B399F"
+  VETCORE_VM_DATASOURCE_UID: "P4169E866C3094E38"
+  VETCORE_WEB_ALB_DIMENSION: "app/vetcore-aws-prod-pri-web-alb/cdae9f82988aa1e5"
+  VETCORE_WEB_TARGET_GROUP_DIMENSION: "targetgroup/k8s-vetcorep-vetcorew-30937c462e/06f93f6b5a968915"
+envValueFrom:
+  VETCORE_CRITICAL_SLACK_WEBHOOK:
+    secretKeyRef:
+      name: vetcore-grafana-cloudfront-slack
+      key: slack-critical-webhook-url
+  VETCORE_WARNING_SLACK_WEBHOOK:
+    secretKeyRef:
+      name: vetcore-grafana-cloudfront-slack
+      key: slack-warning-webhook-url
+
+alerting:
+  vetcore-cloudfront.yaml:
+    apiVersion: 1
+    groups:
+      - orgId: 1
+        folder: VetCore CloudFront GitOps
+        name: vetcore-cloudfront-gitops
+        interval: 1m
+        rules:
+          - uid: vetcore-cf-5xx-gitops
+            title: VetCore 운영 CloudFront 5xx 오류율
+            condition: C
+            for: 1m
+            isPaused: false
+            # 기존 규칙이 운영 인벤토리에 있으면 전환 전에 No Data와 Error 설정을 대조합니다.
+            noDataState: NoData
+            execErrState: Error
+            notification_settings:
+              receiver: vetcore-critical-gitops-slack
+            labels:
+              environment: production
+              severity: critical
+              service: cloudfront
+            annotations:
+              error_rate: '{{ `{{ with $values.B }}{{ printf "%.2f%%" .Value }}{{ else }}데이터 없음{{ end }}` }}'
+              summary: CloudFront 5xx 오류율(Reduce B)이 20%를 1분간 초과했습니다.
+              first_check: CloudFront Requests와 ALB HTTPCode_ELB_5XX_Count·HTTPCode_Target_5XX_Count를 같은 시간대로 비교합니다.
+              owner: "<@<SLACK_MEMBER_ID_NETWORK>> (네트워크·DR) · #vetcore-alerts-critical 스레드"
+              __dashboardUid__: vetcore-perf-aws-edge-data
+              __panelId__: "2"
+            data:
+              - refId: A
+                datasourceUid: ${VETCORE_CLOUDFRONT_DATASOURCE_UID}
+                relativeTimeRange:
+                  from: 300
+                  to: 0
+                model:
+                  refId: A
+                  datasource:
+                    type: cloudwatch
+                    uid: '{{ .Values.env.VETCORE_CLOUDFRONT_DATASOURCE_UID }}'
+                  queryMode: Metrics
+                  metricQueryType: 0
+                  metricEditorMode: 0
+                  region: us-east-1
+                  namespace: AWS/CloudFront
+                  metricName: 5xxErrorRate
+                  statistic: Average
+                  period: "60"
+                  matchExact: true
+                  dimensions:
+                    DistributionId: <CLOUDFRONT_DISTRIBUTION_ID>
+                    Region: Global
+              - refId: B
+                datasourceUid: __expr__
+                relativeTimeRange:
+                  from: 0
+                  to: 0
+                model:
+                  refId: B
+                  datasource:
+                    type: __expr__
+                    uid: __expr__
+                  type: reduce
+                  expression: A
+                  reducer: last
+              - refId: C
+                datasourceUid: __expr__
+                relativeTimeRange:
+                  from: 0
+                  to: 0
+                model:
+                  refId: C
+                  datasource:
+                    type: __expr__
+                    uid: __expr__
+                  type: threshold
+                  expression: B
+                  conditions:
+                    - evaluator:
+                        type: gt
+                        params: [20]
+                      operator:
+                        type: and
+                      query:
+                        params: [C]
+                      reducer:
+                        type: last
+                      type: query
+      - orgId: 1
+        folder: VetCore 운영 GitOps
+        name: vetcore-operations-gitops
+        interval: 1m
+        rules:
+          - uid: vetcore-was-5xx-gitops
+            title: VetCore 운영 WAS 5xx 오류율
+            condition: C
+            for: 5m
+            isPaused: false
+            noDataState: NoData
+            execErrState: Error
+            notification_settings:
+              receiver: vetcore-critical-gitops-slack
+            labels:
+              environment: production
+              severity: critical
+              service: was
+            annotations:
+              summary: 운영 WAS HTTP 5xx가 전체 관측 요청의 5%를 5분간 초과했습니다.
+              metric_value: '{{ `{{ with $values.A }}{{ printf "%.2f%%" .Value }}{{ else }}데이터 없음{{ end }}` }}'
+              first_check: Grafana APM 대시보드 5xx URI와 Rollout 상태, WAS 로그(CloudWatch Logs)를 확인합니다.
+              owner: "<@<SLACK_MEMBER_ID_WAS>> (WAS·K8s) · #vetcore-alerts-critical 스레드"
+            data:
+              - refId: A
+                datasourceUid: ${VETCORE_VM_DATASOURCE_UID}
+                relativeTimeRange:
+                  from: 60
+                  to: 0
+                model:
+                  refId: A
+                  datasource:
+                    type: prometheus
+                    uid: '{{ .Values.env.VETCORE_VM_DATASOURCE_UID }}'
+                  expr: |-
+                    100 * ((sum(rate(http_server_requests_seconds_count{namespace="vetcore-prod",pod=~"vetcore-was-.*",status=~"5.."}[5m])) or vector(0)) / (sum(rate(http_server_requests_seconds_count{namespace="vetcore-prod",pod=~"vetcore-was-.*"}[5m])) > 0))
+                    or (sum(rate(http_server_requests_seconds_count{namespace="vetcore-prod",pod=~"vetcore-was-.*"}[5m])) == 0)
+                  instant: true
+                  range: false
+              - refId: C
+                datasourceUid: __expr__
+                relativeTimeRange:
+                  from: 0
+                  to: 0
+                model:
+                  refId: C
+                  datasource:
+                    type: __expr__
+                    uid: __expr__
+                  type: threshold
+                  expression: A
+                  conditions:
+                    - evaluator:
+                        type: gt
+                        params:
+                          - 5
+                      operator:
+                        type: and
+                      query:
+                        params:
+                          - C
+                      reducer:
+                        type: last
+                      type: query
+          - uid: vetcore-alb-unhealthy-gitops
+            title: VetCore 운영 WEB ALB 비정상 타깃
+            condition: C
+            for: 5m
+            isPaused: false
+            noDataState: NoData
+            execErrState: Error
+            notification_settings:
+              receiver: vetcore-warning-gitops-slack
+            labels:
+              environment: production
+              severity: warning
+              service: web-alb
+            annotations:
+              summary: WEB 타깃 그룹의 UnHealthyHostCount Minimum이 5분간 1 이상입니다.
+              metric_value: '{{ `{{ with $values.B }}{{ printf "%.0f" .Value }}{{ else }}데이터 없음{{ end }}` }}'
+              first_check: kubectl -n vetcore-prod get pods -l app=vetcore-web 와 타깃 그룹 헬스체크 사유를 확인합니다.
+              owner: "<@<SLACK_MEMBER_ID_NETWORK>> (네트워크·DR) / <@<SLACK_MEMBER_ID_WEB>> (Web·K8s) · #vetcore-alerts-warning 스레드"
+            data:
+              - refId: A
+                datasourceUid: ${VETCORE_CLOUDFRONT_DATASOURCE_UID}
+                relativeTimeRange:
+                  from: 180
+                  to: 0
+                model:
+                  refId: A
+                  datasource:
+                    type: cloudwatch
+                    uid: '{{ .Values.env.VETCORE_CLOUDFRONT_DATASOURCE_UID }}'
+                  queryMode: Metrics
+                  metricQueryType: 0
+                  metricEditorMode: 0
+                  region: ap-northeast-2
+                  namespace: AWS/ApplicationELB
+                  metricName: UnHealthyHostCount
+                  statistic: Minimum
+                  period: '60'
+                  matchExact: true
+                  dimensions:
+                    LoadBalancer: '{{ .Values.env.VETCORE_WEB_ALB_DIMENSION }}'
+                    TargetGroup: '{{ .Values.env.VETCORE_WEB_TARGET_GROUP_DIMENSION }}'
+              - refId: B
+                datasourceUid: __expr__
+                relativeTimeRange:
+                  from: 0
+                  to: 0
+                model:
+                  refId: B
+                  datasource:
+                    type: __expr__
+                    uid: __expr__
+                  type: reduce
+                  expression: A
+                  reducer: last
+              - refId: C
+                datasourceUid: __expr__
+                relativeTimeRange:
+                  from: 0
+                  to: 0
+                model:
+                  refId: C
+                  datasource:
+                    type: __expr__
+                    uid: __expr__
+                  type: threshold
+                  expression: B
+                  conditions:
+                    - evaluator:
+                        type: gte
+                        params:
+                          - 1
+                      operator:
+                        type: and
+                      query:
+                        params:
+                          - C
+                      reducer:
+                        type: last
+                      type: query
+          - uid: vetcore-pod-pending-gitops
+            title: VetCore 운영 EKS Pending 파드
+            condition: C
+            for: 10m
+            isPaused: false
+            noDataState: NoData
+            execErrState: Error
+            notification_settings:
+              receiver: vetcore-warning-gitops-slack
+            labels:
+              environment: production
+              severity: warning
+              service: eks
+            annotations:
+              summary: 동일 EKS 파드 UID가 Pending 상태로 10분간 관측됐습니다.
+              metric_value: '{{ `{{ with $values.A }}{{ printf "%.0f" .Value }}{{ else }}데이터 없음{{ end }}` }}'
+              first_check: kubectl describe pod 이벤트에서 스케줄 실패 사유와 Karpenter NodePool 한도를 확인합니다.
+              owner: "<@<SLACK_MEMBER_ID_WEB>> (Web·K8s) · #vetcore-alerts-warning 스레드"
+            data:
+              - refId: A
+                datasourceUid: ${VETCORE_VM_DATASOURCE_UID}
+                relativeTimeRange:
+                  from: 60
+                  to: 0
+                model:
+                  refId: A
+                  datasource:
+                    type: prometheus
+                    uid: '{{ .Values.env.VETCORE_VM_DATASOURCE_UID }}'
+                  expr: max by (namespace, pod, uid) (kube_pod_status_phase{job="kube-state-metrics",phase="Pending"})
+                  instant: true
+                  range: false
+              - refId: C
+                datasourceUid: __expr__
+                relativeTimeRange:
+                  from: 0
+                  to: 0
+                model:
+                  refId: C
+                  datasource:
+                    type: __expr__
+                    uid: __expr__
+                  type: threshold
+                  expression: A
+                  conditions:
+                    - evaluator:
+                        type: gt
+                        params:
+                          - 0
+                      operator:
+                        type: and
+                      query:
+                        params:
+                          - C
+                      reducer:
+                        type: last
+                      type: query
+          - uid: vetcore-pod-restarts-gitops
+            title: VetCore 운영 EKS 컨테이너 재시작
+            condition: C
+            for: 0s
+            isPaused: false
+            noDataState: NoData
+            execErrState: Error
+            notification_settings:
+              receiver: vetcore-warning-gitops-slack
+            labels:
+              environment: production
+              severity: warning
+              service: eks
+            annotations:
+              summary: 동일 EKS 파드 UID에서 지난 15분간 일반 컨테이너 재시작 증가량 합계가 3 이상입니다.
+              metric_value: '{{ `{{ with $values.A }}{{ printf "%.0f" .Value }}{{ else }}데이터 없음{{ end }}` }}'
+              first_check: kubectl logs --previous 와 Last State 종료 사유(OOMKilled·프로브 실패)를 확인합니다.
+              owner: "<@<SLACK_MEMBER_ID_WEB>> (Web·K8s) / <@<SLACK_MEMBER_ID_WAS>> (WAS·K8s) · #vetcore-alerts-warning 스레드"
+            data:
+              - refId: A
+                datasourceUid: ${VETCORE_VM_DATASOURCE_UID}
+                relativeTimeRange:
+                  from: 60
+                  to: 0
+                model:
+                  refId: A
+                  datasource:
+                    type: prometheus
+                    uid: '{{ .Values.env.VETCORE_VM_DATASOURCE_UID }}'
+                  expr: |-
+                    sum by (namespace, pod, uid) (
+                      max by (namespace, pod, uid, container) (increase(kube_pod_container_status_restarts_total{job="kube-state-metrics"}[15m]))
+                    )
+                  instant: true
+                  range: false
+              - refId: C
+                datasourceUid: __expr__
+                relativeTimeRange:
+                  from: 0
+                  to: 0
+                model:
+                  refId: C
+                  datasource:
+                    type: __expr__
+                    uid: __expr__
+                  type: threshold
+                  expression: A
+                  conditions:
+                    - evaluator:
+                        type: gte
+                        params:
+                          - 3
+                      operator:
+                        type: and
+                      query:
+                        params:
+                          - C
+                      reducer:
+                        type: last
+                      type: query
+          - uid: vetcore-node-not-ready-gitops
+            title: VetCore 운영 EKS NotReady 노드
+            condition: C
+            for: 5m
+            isPaused: false
+            noDataState: NoData
+            execErrState: Error
+            notification_settings:
+              receiver: vetcore-warning-gitops-slack
+            labels:
+              environment: production
+              severity: warning
+              service: eks
+            annotations:
+              summary: 동일 EKS 노드의 Ready 상태가 False 또는 Unknown으로 5분간 관측됐습니다.
+              metric_value: '{{ `{{ with $values.A }}{{ printf "%.0f" .Value }}{{ else }}데이터 없음{{ end }}` }}'
+              first_check: kubectl describe node 조건과 EC2 상태 검사, Karpenter 중단 이벤트를 확인합니다.
+              owner: "<@<SLACK_MEMBER_ID_WEB>> (Web·K8s) · #vetcore-alerts-warning 스레드"
+            data:
+              - refId: A
+                datasourceUid: ${VETCORE_VM_DATASOURCE_UID}
+                relativeTimeRange:
+                  from: 60
+                  to: 0
+                model:
+                  refId: A
+                  datasource:
+                    type: prometheus
+                    uid: '{{ .Values.env.VETCORE_VM_DATASOURCE_UID }}'
+                  expr: max by (node) (kube_node_status_condition{job="kube-state-metrics",condition="Ready",status=~"false|unknown"})
+                  instant: true
+                  range: false
+              - refId: C
+                datasourceUid: __expr__
+                relativeTimeRange:
+                  from: 0
+                  to: 0
+                model:
+                  refId: C
+                  datasource:
+                    type: __expr__
+                    uid: __expr__
+                  type: threshold
+                  expression: A
+                  conditions:
+                    - evaluator:
+                        type: gt
+                        params:
+                          - 0
+                      operator:
+                        type: and
+                      query:
+                        params:
+                          - C
+                      reducer:
+                        type: last
+                      type: query
+          # 노드 CPU·메모리 "실제 사용률" 알림 2개 (node-exporter 지표).
+          # - request/allocatable로 판정하지 않는 이유: c6i.large 노드당 WAS 2개를 일부러 채우므로(#57)
+          #   request 90% 초과가 정상 상태에 가깝습니다. 자리가 모자란 경우는 Pending 파드 알림이 잡습니다.
+          # - node-exporter 지표에는 node 라벨이 없어 node_uname_info의 nodename을 node로 옮깁니다.
+          #   Slack 템플릿이 이 라벨을 "대상"으로 표시합니다.
+          # - label_replace의 "$1"은 Grafana 프로비저닝이 환경변수로 치환하므로 label_join을 씁니다.
+          # - UID의 "requests"는 이전 기준의 이름이지만 그대로 둡니다. UID를 바꾸면 DB가 유지되는 환경에서
+          #   옛 규칙이 남아 계속 발화할 수 있어 deleteRules가 따로 필요합니다.
+          - uid: vetcore-node-requests-cpu-gitops
+            title: VetCore 운영 EKS 노드 CPU 사용률
+            condition: C
+            # 배포·스케일아웃 직후의 짧은 CPU 급등은 정상이므로 10분 지속될 때만 알립니다.
+            for: 10m
+            isPaused: false
+            noDataState: NoData
+            execErrState: Error
+            notification_settings:
+              receiver: vetcore-warning-gitops-slack
+            labels:
+              environment: production
+              severity: warning
+              service: eks
+            annotations:
+              summary: 노드의 실제 CPU 사용률이 80%를 10분간 초과했습니다.
+              metric_value: '{{ `{{ with $values.A }}{{ printf "%.2f%%" .Value }}{{ else }}데이터 없음{{ end }}` }}'
+              first_check: kubectl top pod -A --sort-by=cpu 상위 파드 중 해당 노드(kubectl describe node)에 있는 파드를 찾고, KEDA 확장 상태와 NodePool limits 여유를 확인합니다.
+              owner: "<@<SLACK_MEMBER_ID_WEB>> (Web·K8s) · #vetcore-alerts-warning 스레드"
+            data:
+              - refId: A
+                datasourceUid: ${VETCORE_VM_DATASOURCE_UID}
+                relativeTimeRange:
+                  from: 60
+                  to: 0
+                model:
+                  refId: A
+                  datasource:
+                    type: prometheus
+                    uid: '{{ .Values.env.VETCORE_VM_DATASOURCE_UID }}'
+                  # 코어별 idle 비율을 노드 단위로 평균 낸 뒤 1에서 빼므로 코어 수와 관계없이 0~100%입니다.
+                  # rate의 [5m]은 평가 시각에서 거꾸로 세므로 instant 쿼리의 relativeTimeRange(60초)에 잘리지 않습니다.
+                  expr: |-
+                    100 * max by (node) (label_join(
+                      (1 - avg by (instance) (rate(node_cpu_seconds_total{job="node-exporter",mode="idle"}[5m])))
+                      * on (instance) group_left (nodename) max by (instance, nodename) (node_uname_info{job="node-exporter"}),
+                      "node", "", "nodename"))
+                  instant: true
+                  range: false
+              - refId: C
+                datasourceUid: __expr__
+                relativeTimeRange:
+                  from: 0
+                  to: 0
+                model:
+                  refId: C
+                  datasource:
+                    type: __expr__
+                    uid: __expr__
+                  type: threshold
+                  expression: A
+                  conditions:
+                    - evaluator:
+                        type: gt
+                        params:
+                          - 80
+                      operator:
+                        type: and
+                      query:
+                        params:
+                          - C
+                      reducer:
+                        type: last
+                      type: query
+          - uid: vetcore-node-requests-memory-gitops
+            title: VetCore 운영 EKS 노드 메모리 사용률
+            condition: C
+            # 메모리는 부족하면 OOMKilled·파드 축출로 바로 이어지므로 CPU보다 짧은 5분만 기다립니다.
+            for: 5m
+            isPaused: false
+            noDataState: NoData
+            execErrState: Error
+            notification_settings:
+              receiver: vetcore-warning-gitops-slack
+            labels:
+              environment: production
+              severity: warning
+              service: eks
+            annotations:
+              summary: 노드의 실제 메모리 사용률이 85%를 5분간 초과했습니다.
+              metric_value: '{{ `{{ with $values.A }}{{ printf "%.2f%%" .Value }}{{ else }}데이터 없음{{ end }}` }}'
+              first_check: kubectl top pod -A --sort-by=memory 상위 파드 중 해당 노드(kubectl describe node)에 있는 파드를 찾고, KEDA 확장 상태와 NodePool limits 여유를 확인합니다.
+              owner: "<@<SLACK_MEMBER_ID_WEB>> (Web·K8s) · #vetcore-alerts-warning 스레드"
+            data:
+              - refId: A
+                datasourceUid: ${VETCORE_VM_DATASOURCE_UID}
+                relativeTimeRange:
+                  from: 60
+                  to: 0
+                model:
+                  refId: A
+                  datasource:
+                    type: prometheus
+                    uid: '{{ .Values.env.VETCORE_VM_DATASOURCE_UID }}'
+                  # MemAvailable은 회수 가능한 페이지 캐시를 여유로 보므로 MemFree보다 실제 부족 상태에 가깝습니다.
+                  expr: |-
+                    100 * max by (node) (label_join(
+                      (1 - max by (instance) (node_memory_MemAvailable_bytes{job="node-exporter"}) / max by (instance) (node_memory_MemTotal_bytes{job="node-exporter"}))
+                      * on (instance) group_left (nodename) max by (instance, nodename) (node_uname_info{job="node-exporter"}),
+                      "node", "", "nodename"))
+                  instant: true
+                  range: false
+              - refId: C
+                datasourceUid: __expr__
+                relativeTimeRange:
+                  from: 0
+                  to: 0
+                model:
+                  refId: C
+                  datasource:
+                    type: __expr__
+                    uid: __expr__
+                  type: threshold
+                  expression: A
+                  conditions:
+                    - evaluator:
+                        type: gt
+                        params:
+                          - 85
+                      operator:
+                        type: and
+                      query:
+                        params:
+                          - C
+                      reducer:
+                        type: last
+                      type: query
+          - uid: vetcore-rollout-unhealthy-gitops
+            title: VetCore 운영 WAS Rollout Degraded 또는 Aborted
+            condition: C
+            for: 0s
+            isPaused: false
+            noDataState: NoData
+            execErrState: Error
+            notification_settings:
+              receiver: vetcore-warning-gitops-slack
+            labels:
+              environment: production
+              severity: warning
+              service: was-rollout
+            annotations:
+              summary: 운영 WAS Rollout의 현재 세대가 Degraded 또는 Aborted 상태입니다.
+              metric_value: '{{ `{{ with $values.A }}{{ printf "%.0f" .Value }}{{ else }}데이터 없음{{ end }}` }}'
+              first_check: kubectl argo rollouts get rollout vetcore-was -n vetcore-prod 로 AnalysisRun 실패 사유를 확인합니다.
+              owner: "<@<SLACK_MEMBER_ID_WAS>> (WAS·K8s) / <@<SLACK_MEMBER_ID_CICD>> (CI/CD·GitOps) · #vetcore-alerts-warning 스레드"
+            data:
+              - refId: A
+                datasourceUid: ${VETCORE_VM_DATASOURCE_UID}
+                relativeTimeRange:
+                  from: 60
+                  to: 0
+                model:
+                  refId: A
+                  datasource:
+                    type: prometheus
+                    uid: '{{ .Values.env.VETCORE_VM_DATASOURCE_UID }}'
+                  expr: |-
+                    max by (namespace, rollout) (
+                      (
+                        vetcore_rollout_abort{job="kube-state-metrics",namespace="vetcore-prod",rollout="vetcore-was"}
+                        or vetcore_rollout_phase{job="kube-state-metrics",namespace="vetcore-prod",rollout="vetcore-was",phase="Degraded"}
+                      )
+                      and ignoring (phase) (
+                        vetcore_rollout_generation{job="kube-state-metrics",namespace="vetcore-prod",rollout="vetcore-was"}
+                        == vetcore_rollout_observed_generation{job="kube-state-metrics",namespace="vetcore-prod",rollout="vetcore-was"}
+                      )
+                    )
+                  instant: true
+                  range: false
+              - refId: C
+                datasourceUid: __expr__
+                relativeTimeRange:
+                  from: 0
+                  to: 0
+                model:
+                  refId: C
+                  datasource:
+                    type: __expr__
+                    uid: __expr__
+                  type: threshold
+                  expression: A
+                  conditions:
+                    - evaluator:
+                        type: gt
+                        params: [0]
+                      operator:
+                        type: and
+                      query:
+                        params: [C]
+                      reducer:
+                        type: last
+                      type: query
+          - uid: vetcore-mysql-down-gitops
+            title: VetCore 운영 MySQL exporter 접속 실패
+            condition: C
+            for: 0s
+            isPaused: false
+            noDataState: NoData
+            execErrState: Error
+            notification_settings:
+              receiver: vetcore-warning-gitops-slack
+            labels:
+              environment: production
+              severity: warning
+              service: mysql
+            annotations:
+              summary: 운영 mysqld-exporter가 구성된 MySQL 대상에 접속하거나 ping하지 못했습니다.
+              metric_value: '{{ `{{ with $values.A }}{{ printf "%.0f" .Value }}{{ else }}데이터 없음{{ end }}` }}'
+              first_check: mysqld-exporter 로그와 RDS 상태, SG 인바운드 및 exporter 계정 시크릿을 확인합니다.
+              owner: "<@<SLACK_MEMBER_ID_DB>> (DB·Monitoring) · #vetcore-alerts-warning 스레드"
+            data:
+              - refId: A
+                datasourceUid: ${VETCORE_VM_DATASOURCE_UID}
+                relativeTimeRange:
+                  from: 60
+                  to: 0
+                model:
+                  refId: A
+                  datasource:
+                    type: prometheus
+                    uid: '{{ .Values.env.VETCORE_VM_DATASOURCE_UID }}'
+                  expr: min(mysql_up{namespace="monitoring",service="mysqld-exporter-prometheus-mysql-exporter"})
+                  instant: true
+                  range: false
+              - refId: C
+                datasourceUid: __expr__
+                relativeTimeRange:
+                  from: 0
+                  to: 0
+                model:
+                  refId: C
+                  datasource:
+                    type: __expr__
+                    uid: __expr__
+                  type: threshold
+                  expression: A
+                  conditions:
+                    - evaluator:
+                        type: eq
+                        params:
+                          - 0
+                      operator:
+                        type: and
+                      query:
+                        params:
+                          - C
+                      reducer:
+                        type: last
+                      type: query
+          - uid: vetcore-mysql-connections-gitops
+            title: VetCore 운영 MySQL 연결 수
+            condition: C
+            for: 0s
+            isPaused: false
+            noDataState: NoData
+            execErrState: Error
+            notification_settings:
+              receiver: vetcore-warning-gitops-slack
+            labels:
+              environment: production
+              severity: warning
+              service: mysql
+            annotations:
+              summary: 운영 MySQL의 열린 연결 수 Threads_connected가 500을 초과했습니다.
+              metric_value: '{{ `{{ with $values.A }}{{ printf "%.0f" .Value }}{{ else }}데이터 없음{{ end }}` }}'
+              first_check: WAS 파드 수×HikariCP 10과 RDS max_connections, 장기 실행 세션을 확인합니다.
+              owner: "<@<SLACK_MEMBER_ID_DB>> (DB·Monitoring) · #vetcore-alerts-warning 스레드"
+            data:
+              - refId: A
+                datasourceUid: ${VETCORE_VM_DATASOURCE_UID}
+                relativeTimeRange:
+                  from: 60
+                  to: 0
+                model:
+                  refId: A
+                  datasource:
+                    type: prometheus
+                    uid: '{{ .Values.env.VETCORE_VM_DATASOURCE_UID }}'
+                  expr: max(mysql_global_status_threads_connected{namespace="monitoring",service="mysqld-exporter-prometheus-mysql-exporter"})
+                  instant: true
+                  range: false
+              - refId: C
+                datasourceUid: __expr__
+                relativeTimeRange:
+                  from: 0
+                  to: 0
+                model:
+                  refId: C
+                  datasource:
+                    type: __expr__
+                    uid: __expr__
+                  type: threshold
+                  expression: A
+                  conditions:
+                    - evaluator:
+                        type: gt
+                        params:
+                          - 500
+                      operator:
+                        type: and
+                      query:
+                        params:
+                          - C
+                      reducer:
+                        type: last
+                      type: query
+    contactPoints:
+      - orgId: 1
+        name: vetcore-critical-gitops-slack
+        receivers:
+          - uid: vetcore-critical-gitops-slack
+            type: slack
+            disableResolveMessage: false
+            settings:
+              url: ${VETCORE_CRITICAL_SLACK_WEBHOOK}
+              title: '{{ `{{ template "vetcore.slack.title" . }}` }}'
+              text: '{{ `{{ template "vetcore.slack.text" . }}` }}'
+      - orgId: 1
+        name: vetcore-warning-gitops-slack
+        receivers:
+          - uid: vetcore-warning-gitops-slack
+            type: slack
+            disableResolveMessage: false
+            settings:
+              url: ${VETCORE_WARNING_SLACK_WEBHOOK}
+              title: '{{ `{{ template "vetcore.slack.title" . }}` }}'
+              text: '{{ `{{ template "vetcore.slack.text" . }}` }}'
+    # 통합 Slack 템플릿: Critical·Warning 수신처 11개 규칙이 같은 한국어 형식을 씁니다.
+    # 발화는 대상·지표값(metric_value/error_rate)·요약·KST 발화 시각·첫 확인·담당·Grafana 링크,
+    # 해제는 대상·KST 해제 시각·반올림한 지속 시간·Grafana 링크만 표시합니다(raw ValueString 미노출).
+    # 담당(owner, <@U...> 멘션)은 발화 블록에만 넣어 해제 알림이 다시 멘션하지 않게 합니다.
+    # DatasourceNoData/DatasourceError는 임계 초과 요약 대신 "데이터 없음"/"조회 오류" 문구로 표시하고,
+    # 여러 알림이 한 메시지로 묶이면 알림마다 규칙 이름 머리줄을 넣어 중복처럼 보이지 않게 합니다.
+    # 지표값 annotation은 `with $values.X`로 nil을 막아 %!f(<nil>)이 렌더링되지 않게 합니다.
+    templates:
+      - orgId: 1
+        name: vetcore-cloudfront-gitops
+        template: |
+          {{ `{{ define "vetcore.slack.title" }}{{ $an := index .CommonLabels "alertname" }}{{ $rn := or (index .CommonLabels "rulename") $an }}{{ if eq $an "DatasourceNoData" }}{{ if eq .Status "resolved" }}🟢 [복구] {{ else }}⚠️ [데이터 없음] {{ end }}{{ $rn }}{{ else if eq $an "DatasourceError" }}{{ if eq .Status "resolved" }}🟢 [복구] {{ else }}⚠️ [조회 오류] {{ end }}{{ $rn }}{{ else }}{{ if eq .Status "resolved" }}🟢 [해제] {{ else }}🔴 [발생] {{ end }}{{ range .Alerts }}{{ if eq (index .Labels "notification_test") "true" }}[TEST] {{ break }}{{ end }}{{ end }}{{ or $an (index .CommonLabels "rulename") }}{{ end }}{{ end }}` }}
+          {{ `{{ define "vetcore.slack.target" }}{{ if eq (index .Labels "service") "cloudfront" }}*대상* bespin-core.cloud / <CLOUDFRONT_DISTRIBUTION_ID> (Global){{ else if index .Labels "node" }}*대상* node {{ index .Labels "node" }}{{ else if index .Labels "pod" }}*대상* {{ index .Labels "namespace" }}/{{ index .Labels "pod" }}{{ else if index .Labels "rollout" }}*대상* {{ index .Labels "namespace" }}/rollout {{ index .Labels "rollout" }}{{ else if index .Labels "namespace" }}*대상* namespace {{ index .Labels "namespace" }}{{ end }}{{ end }}` }}
+          {{ `{{ define "vetcore.slack.link" }}<{{ if .DashboardURL }}{{ .DashboardURL }}{{ else }}{{ .GeneratorURL }}{{ end }}|Grafana에서 규칙 보기>{{ with index .Annotations "runbook_url" }} · <{{ . }}|런북>{{ end }}{{ end }}` }}
+          {{ `{{ define "vetcore.slack.text" }}{{ range .Alerts }}{{ $an := index .Labels "alertname" }}{{ if gt (len $.Alerts) 1 -}}
+          ━━ *{{ or (index .Labels "rulename") $an }}* ({{ if eq .Status "resolved" }}해제{{ else }}발생{{ end }}) ━━
+          {{ end }}{{ if eq .Status "resolved" -}}
+          {{ template "vetcore.slack.target" . }}
+          *해제 시각* {{ .EndsAt | tz "Asia/Seoul" | date "01/02 15:04 KST" }}
+          *알림 지속* {{ $d := .EndsAt.Sub .StartsAt }}{{ if ge $d.Seconds 60.0 }}{{ printf "%.0f분" $d.Minutes }}{{ else }}{{ printf "%.0f초" $d.Seconds }}{{ end }}
+          {{ template "vetcore.slack.link" . }}
+          {{ else -}}
+          {{ template "vetcore.slack.target" . }}
+          {{ if eq $an "DatasourceNoData" -}}
+          *현재 값* 데이터 없음 (NoData)
+          *요약* 메트릭이 수집되지 않았습니다 (exporter·대상 파드·야간 중지 여부 확인)
+          {{ else if eq $an "DatasourceError" -}}
+          *현재 값* 조회 오류 (DatasourceError)
+          *요약* 데이터소스 쿼리 실행 중 오류가 발생했습니다.
+          {{ else -}}
+          *현재 값* {{ with index .Annotations "metric_value" }}{{ . }}{{ else }}{{ with index .Annotations "error_rate" }}{{ . }}{{ else }}평가값 없음{{ end }}{{ end }}
+          {{ with index .Annotations "summary" }}*요약* {{ . }}
+          {{ end }}{{ end }}*발화 시각* {{ .StartsAt | tz "Asia/Seoul" | date "01/02 15:04 KST" }}
+          {{ with index .Annotations "first_check" }}*첫 확인* {{ . }}
+          {{ end }}{{ with index .Annotations "owner" }}*담당·연락* {{ . }}
+          {{ end }}{{ template "vetcore.slack.link" . }}
+          {{ end }}
+          {{ end }}{{ end }}` }}

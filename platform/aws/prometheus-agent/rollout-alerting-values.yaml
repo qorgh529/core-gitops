@@ -1,0 +1,52 @@
+# kube-prometheus-stack 94.4.1의 두 번째 values 파일입니다. bootstrap-monitoring.sh 3단계가 values.yaml 뒤에 항상 함께 넘깁니다.
+# Grafana의 "WAS Rollout Degraded 또는 Aborted" 알림이 여기서 만드는 vetcore_rollout_* 지표를 사용합니다.
+# Argo Rollouts CRD가 없어도 kube-state-metrics는 기동하며, CRD가 설치되면 재시작 없이 수집을 시작합니다(v2.20.0).
+kube-state-metrics:
+  rbac:
+    extraRules:
+      - apiGroups: [argoproj.io]
+        resources: [rollouts]
+        verbs: [list, watch]
+  customResourceState:
+    enabled: true
+    config:
+      kind: CustomResourceStateMetrics
+      spec:
+        resources:
+          - groupVersionKind:
+              group: argoproj.io
+              version: v1alpha1
+              kind: Rollout
+            metricNamePrefix: vetcore_rollout
+            labelsFromPath:
+              namespace: [metadata, namespace]
+              rollout: [metadata, name]
+            metrics:
+              - name: phase
+                help: Rollout phase as reported by its controller.
+                each:
+                  type: StateSet
+                  stateSet:
+                    labelName: phase
+                    path: [status, phase]
+                    list: [Degraded]
+              - name: abort
+                help: Whether the controller has aborted the rollout.
+                errorLogV: 10
+                each:
+                  type: Gauge
+                  gauge:
+                    path: [status, abort]
+              - name: generation
+                help: Current rollout object generation.
+                each:
+                  type: Gauge
+                  gauge:
+                    path: [metadata, generation]
+              - name: observed_generation
+                help: Rollout generation observed by the controller.
+                errorLogV: 10
+                each:
+                  type: Gauge
+                  gauge:
+                    path: [status, observedGeneration]

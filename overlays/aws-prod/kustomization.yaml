@@ -1,32 +1,132 @@
-# =============================================================================
-# 무엇: AWS 운영 EKS 용 overlay. base 를 vetcore-prod 네임스페이스로 렌더링하고 환경별 패치를 적용한다.
-# 왜:   공통 매니페스트(base)는 그대로 두고 레플리카·이미지·시크릿 키·LB 설정 등 AWS 운영 차이만 여기서 표현하기 위함.
-# 검증: kubectl kustomize overlays/aws-prod
-# =============================================================================
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
-# 이 overlay 의 모든 네임스페이스 범위 리소스를 이 네임스페이스로 고정.
 namespace: vetcore-prod
 
 resources:
-  - namespace.yaml
   - ../../base
-  # Internal ALB용 Ingress. 기존 live Ingress를 Argo CD가 재생성 없이 이어받도록 동일 스펙으로 관리한다.
-  # (민감 값은 자리표시자, 실제 값은 Argo CD Application 패치로 주입 — ingress.yaml 상단 주석 참고)
+  - configmap-account.yaml
   - ingress.yaml
+  - rollout-was.yaml
+  - service-was-canary.yaml
+  - analysistemplate-was.yaml
+  - scaledobject-web.yaml
+  - scaledobject-was.yaml
+  - pdb.yaml
+  - externalsecret.yaml
+  - podmonitor-web.yaml
+  - podmonitor-was.yaml
+  - networkpolicy-was.yaml
+  - serviceaccount-db-backup.yaml
+  - cronjob-db-failback-restore.yaml
+  - rbac-prewarm.yaml
+  - cronjob-prewarm.yaml
 
-# base 의 자리표시자 이미지(vetcore/was)를 ECR 경로 + 커밋 SHA7 태그로 치환(latest 금지). 운영은 digest 로 추가 고정.
+# WEB 프로브·CPU 튜닝 공통 component (k6 W1·W2, 12/07 확정). gcp-prod 와 같은 값 (R26)
+components:
+  - ../../components/web-tuning
+
 images:
+  - name: vetcore/web
+    newName: <AWS_ACCOUNT_ID>.dkr.ecr.ap-northeast-2.amazonaws.com/vetcore/web
+    newTag: "sha-4927f44"
   - name: vetcore/was
-    newName: 000000000000.dkr.ecr.ap-northeast-2.amazonaws.com/vetcore/was
-    newTag: 1a2b3c4
-    digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    newName: <AWS_ACCOUNT_ID>.dkr.ecr.ap-northeast-2.amazonaws.com/vetcore/was
+    newTag: "sha-4927f44"
 
-# base 위에 덮어쓰는 전략적 병합 패치 목록(각 파일 상단 주석 참고).
+# aws-prod에서는 Rollout(workloadRef)이 base/was Deployment 템플릿을 참조하므로 Deployment replicas만 0으로 유지
+# 다중 AZ(2a·2c) 고가용성을 위해 aws-prod는 DoNotSchedule로 강제 분산 (단일 존 GKE gcp-prod는 base ScheduleAnyway 유지)
 patches:
-  - path: replicas-patch.yaml
-  - path: was-config-patch.yaml
-  - path: web-service-patch.yaml
-  - path: external-secrets-patch.yaml
-  - path: monitoring-external-secrets-patch.yaml
+  - path: patch-web-exporter.yaml
+  # 분산 기준: AZ(2a·2c) 강제 분산만 유지하고 노드(hostname) 단위 규칙은 두지 않음 (12/10 노드 집적도 개선)
+  #   - 5회차 멘토링의 노드당 1개 강제(required podAntiAffinity)는 WEB 6개 = 노드 6대를 요구해 VM 1:1 배치와 같아짐
+  #   - Karpenter는 preferred 안티어피니티를 먼저 required로 시도하고, ScheduleAnyway 분산도 새 노드를 만들어 맞추려 함
+  #     (karpenter.sh/docs/concepts/scheduling "Preferences") → 노드 단위 규칙은 preferred로 바꿔도 노드를 늘림
+  #   - 노드 1대 장애 범위: AZ DoNotSchedule로 최소 2개는 항상 서로 다른 노드, 노드당 최대 수는 c6i.xlarge 크기로 제한됨
+  #     기존 노드 사이에서는 kube-scheduler 기본 점수(LeastAllocated)가 덜 찬 노드로 분산함
+  - target:
+      kind: Deployment
+      name: vetcore-web
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/topologySpreadConstraints/0/whenUnsatisfiable
+        value: DoNotSchedule
+  - target:
+      kind: Deployment
+      name: vetcore-was
+    patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 0
+      - op: replace
+        path: /spec/template/spec/topologySpreadConstraints/0/whenUnsatisfiable
+        value: DoNotSchedule
+      # 노드(hostname) 단위 분산 규칙(maxSkew 1 DoNotSchedule + preferred 안티어피니티)은 12/10 제거
+      #   두 규칙 모두 Karpenter가 확장 때 WAS마다 새 노드를 만들게 해 WAS 10개 = 노드 10대가 됨 (위 WEB 주석 참고)
+      #   AZ 분산(위 /0 DoNotSchedule)만 유지하고, 노드당 WAS 수는 c6i.xlarge 크기(request 750m 기준 4개)로 제한
+      # readiness timeoutSeconds 3(기본 1): k6 2차 부하 중 0.7~1.8초 지연 시 1초 제한으로 정상 파드 이탈 방지 (gcp-prod 영향 격리를 위해 aws-prod만 패치)
+      #   periodSeconds 10, 기본 failureThreshold 3, timeoutSeconds 3 기준 멈춘 파드 제외는 최악 약 33초
+      - op: add
+        path: /spec/template/spec/containers/0/readinessProbe/timeoutSeconds
+        value: 3
+      # WAS CPU(request 750m, limit 1500m)는 base/was/deployment.yaml 공통값 (gcp-prod 와 동일)
+      # WAS 메모리 1536Mi → 1280Mi(request = limit, aws-prod만): 12/11
+      #   - 근거: 12~14차 부하테스트(2,000 RPS) 파드 최대 working set 833MiB, 최근 24시간 최대 848MiB, 힙 사용 최대 395MiB
+      #   - c6i.large(할당 가능 3140Mi, DaemonSet 약 200Mi)에서 1536Mi는 WAS 1개만 들어가 WAS 10개 = 노드 약 10대.
+      #     1280Mi면 WAS 2개(2560Mi + 200Mi)가 들어감. request = limit 유지(메모리 과다 할당·노드 압박 축출 방지)
+      #   - 1Gi 대신 1280Mi: 최대 working set 대비 여유 약 35%(1Gi는 약 18%). 장시간(60분 이상) 추세는 미측정
+      #   - 힙 상한은 Dockerfile MaxRAMPercentage 60 기준 약 920Mi → 약 768Mi로 줄어듦(실측 힙 최대 395MiB)
+      #   - CPU는 그대로(750m/1500m): large 노드 할당 가능 CPU 1930m에 WAS 2개(1500m) + DaemonSet(280m)
+      #   - gcp-prod는 e2-standard-4(16GiB)라 노드 여유가 있어 1536Mi 유지 (세션은 Cloud SQL jdbc)
+      - op: replace
+        path: /spec/template/spec/containers/0/resources/requests/memory
+        value: 1280Mi
+      - op: replace
+        path: /spec/template/spec/containers/0/resources/limits/memory
+        value: 1280Mi
+  # Hikari 풀 20(앱 기본 10) + 예약/취소 벌크헤드 12(app 벌크헤드 릴리스 배포 후 조회 최소 8 보장):
+  #   연결 예산: 평시 WAS 최대 10 x 20 = 200, 카나리 25% 서지 최대 13 x 20 = 260 <= RDS(db.m6i.large) max_connections 633. GCP(Cloud SQL)는 용량 확인 전이라 aws-prod만 적용
+  - target:
+      kind: ConfigMap
+      name: vetcore-was-config
+    patch: |-
+      - op: add
+        path: /data/HIKARI_MAX_POOL_SIZE
+        value: "20"
+      - op: add
+        path: /data/VETCORE_RESERVATION_MAX_CONCURRENT
+        value: "12"
+  # Pod Readiness Gate(5회차 멘토링): ALB(target-type: ip) 대상이 healthy가 된 뒤에만 WEB 파드를 Ready 처리
+  #   라벨 적용 이후 새로 생성되는 파드에만 주입되므로 반영 후 vetcore-web 재시작 필요
+  - target:
+      kind: Namespace
+      name: vetcore-prod
+    patch: |-
+      - op: add
+        path: /metadata/labels/elbv2.k8s.aws~1pod-readiness-gate-inject
+        value: enabled
+
+# ConfigMap(vetcore-aws-account)의 account_id 로 ECR 이미지 호스트 첫 세그먼트(<AWS_ACCOUNT_ID>)만 치환
+# (CI는 위 images[].newTag 만 커밋하고, 실제 계정 ID 는 클러스터 내부 Application kustomize.patches 로 1회 주입)
+replacements:
+  - source:
+      kind: ConfigMap
+      name: vetcore-aws-account
+      fieldPath: data.account_id
+    targets:
+      - select:
+          kind: Deployment
+          name: vetcore-web
+        fieldPaths:
+          - spec.template.spec.containers.[name=web].image
+        options:
+          delimiter: "."
+          index: 0
+      - select:
+          kind: Deployment
+          name: vetcore-was
+        fieldPaths:
+          - spec.template.spec.containers.[name=was].image
+        options:
+          delimiter: "."
+          index: 0
