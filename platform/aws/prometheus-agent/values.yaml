@@ -1,0 +1,90 @@
+# Prometheus Agent Helm values (monitoring)
+# Chart: prometheus-community/kube-prometheus-stack (Agent 모드 + VictoriaMetrics remote_write)
+# 설치 예시:
+#   helm upgrade --install prometheus-agent prometheus-community/kube-prometheus-stack \
+#     -n monitoring --create-namespace -f platform/aws/prometheus-agent/values.yaml \
+#     -f platform/aws/prometheus-agent/rollout-alerting-values.yaml
+# 참고:
+# - overlays/aws-prod/podmonitor-{web,was}.yaml의 labels.release(<PROMETHEUS_AGENT_RELEASE>)와 일치해야 수집됨
+# - Grafana와 Alertmanager는 별도 스택(grafana / vmalert) 사용을 위해 비활성화
+
+grafana:
+  enabled: false
+
+alertmanager:
+  enabled: false
+
+prometheusOperator:
+  nodeSelector:
+    node-role: system
+  tolerations:
+    - key: node-role
+      operator: Equal
+      value: system
+      effect: NoSchedule
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 300m
+      memory: 256Mi
+
+prometheus:
+  # Prometheus 3에서는 enableFeatures: [agent]가 무시되므로 차트 agentMode 사용 (PrometheusAgent CRD 생성)
+  agentMode: true
+  prometheusSpec:
+    nodeSelector:
+      node-role: system
+    tolerations:
+      - key: node-role
+        operator: Equal
+        value: system
+        effect: NoSchedule
+    podMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelector:
+      matchLabels:
+        release: prometheus-agent
+    serviceMonitorSelectorNilUsesHelmValues: false
+    serviceMonitorSelector:
+      matchLabels:
+        release: prometheus-agent
+    remoteWrite:
+      - url: http://victoria-metrics.monitoring.svc.cluster.local:8428/api/v1/write
+    # 메모리 512Mi -> 1Gi (2026-12-11): 부하 시험마다 WAS·WEB 파드 10여 개가 새로 떠 시계열이 늘면서
+    # (WAS http 지표 20~46 -> 242~410개) OOMKilled 반복, 재시작 때 WAL 재생 중 다시 OOM(29시간 57회).
+    # 그동안 앱 지표가 끊기고 WEB KEDA 가 fallback 으로 6대에 고정됨. 근거: k6 6차 실행기록 14.3
+    resources:
+      requests:
+        cpu: 150m
+        memory: 512Mi
+      limits:
+        cpu: 500m
+        memory: 1Gi
+
+kube-state-metrics:
+  nodeSelector:
+    node-role: system
+  tolerations:
+    - key: node-role
+      operator: Equal
+      value: system
+      effect: NoSchedule
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 200m
+      memory: 128Mi
+
+prometheus-node-exporter:
+  tolerations:
+    - operator: Exists
+  resources:
+    requests:
+      cpu: 50m
+      memory: 32Mi
+    limits:
+      cpu: 100m
+      memory: 64Mi

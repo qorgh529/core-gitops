@@ -1,0 +1,35 @@
+# WEB에 nginx-prometheus-exporter 사이드카 추가 (KEDA WEB 요청량 트리거의 지표 출처)
+# 전제: app 레포 docker/web/nginx.conf에 아래 블록 포함
+#   server { listen 127.0.0.1:8082; location = /stub_status { stub_status; allow 127.0.0.1; deny all; } }
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vetcore-web
+  namespace: vetcore-prod
+spec:
+  template:
+    spec:
+      containers:
+        # web 을 먼저 적어 컨테이너 순서를 [web, nginx-exporter]로 고정 (strategic merge 는 새 항목을 앞에 넣음)
+        # → kubectl logs/exec 기본 컨테이너가 web 으로 유지됨. 값은 바꾸지 않음
+        - name: web
+        - name: nginx-exporter
+          image: nginx/nginx-prometheus-exporter:1.4.2
+          args:
+            - --nginx.scrape-uri=http://127.0.0.1:8082/stub_status
+          ports:
+            - containerPort: 9113
+              name: metrics
+          resources:
+            requests:
+              cpu: "10m"
+              memory: "32Mi"
+            limits:
+              cpu: "50m"
+              memory: "32Mi"
+          readinessProbe:
+            httpGet:
+              path: /metrics
+              port: 9113
+            initialDelaySeconds: 3
+            periodSeconds: 10
